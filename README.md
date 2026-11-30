@@ -21,6 +21,7 @@ A powerful analytics library for iOS applications that provides comprehensive us
 5. [Obtain API Key](#obtain-api-key)
 6. [Dashboard Access](#dashboard-access)
 7. [Support](#support)
+8. [Contributing](#contributing)
 
 ## Introduction
 
@@ -676,6 +677,22 @@ For any issues or support, feel free to:
 
 - Open an **issue** on our [GitHub repository](https://github.com/divstechnologydev/moveoone-flutter/issues)
 - Email us at [**info@moveo.one**](mailto:info@moveo.one)
+
+## Contributing
+
+### Running the Tests
+
+The library targets iOS only, so its tests run on an iOS simulator rather than with `swift test`. From the repository root:
+
+```bash
+xcodebuild test \
+  -scheme MoveoOneLibrary \
+  -destination 'platform=iOS Simulator,name=iPhone 16'
+```
+
+Use the name of any simulator you have installed (`xcrun simctl list devices available` lists them). To run a single test, add `-only-testing:MoveoOneLibraryTests/MoveoOneTests/<testName>`.
+
+The tests never touch the network. They construct the SDK with a stubbed network session (`Tests/MoveoOneLibraryTests/StubNetwork.swift`) that records every outgoing request and plays back configured responses, then drive the SDK's public methods and assert on those requests and on the returned results.
 
 ---
 

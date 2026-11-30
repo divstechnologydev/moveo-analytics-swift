@@ -11,6 +11,8 @@ import MultipartFormDataKit
 
 @available(iOS 15.0, *)
 protocol MoveoOneHTTPClient {
+    var session: URLSession { get }
+    func log(msg: Any)
     func sendRequest<T: Decodable>(endpoint: MoveoOneEndpoint, responseModel: T.Type) async -> Result<T, MoveoOneRequestError>
     func sendPredictionRequest<T: Decodable>(endpoint: MoveoOneEndpoint, responseModel: T.Type) async -> Result<T, MoveoOneRequestError>
 }
@@ -69,9 +71,9 @@ extension MoveoOneHTTPClient {
         }
         
         do {
-            let (data, response) = try await URLSession.shared.data(for: request, delegate: nil)
+            let (data, response) = try await session.data(for: request, delegate: nil)
             
-            MoveoOne.instance.log(msg: request.cURLMoveoOne())
+            log(msg: request.cURLMoveoOne())
             
             guard let response = response as? HTTPURLResponse else {
                 return .failure(.noResponse)
@@ -128,9 +130,9 @@ extension MoveoOneHTTPClient {
         request.timeoutInterval = 0.4
         
         do {
-            let (data, response) = try await URLSession.shared.data(for: request, delegate: nil)
+            let (data, response) = try await session.data(for: request, delegate: nil)
             
-            MoveoOne.instance.log(msg: request.cURLMoveoOne())
+            log(msg: request.cURLMoveoOne())
             
             guard let response = response as? HTTPURLResponse else {
                 return .failure(.noResponse)

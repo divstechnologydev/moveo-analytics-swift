@@ -28,8 +28,16 @@ public final class MoveoOne: @unchecked Sendable {
     
     private let formatter = DateFormatter()
     
+    /// The network session every request goes through. Integrators always get
+    /// `URLSession.shared` via `instance`; tests construct the SDK with a substitute.
+    private let session: URLSession
     
-    private init() {
+    private var service: MoveoOneService {
+        MoveoOneService(session: session, sdk: self)
+    }
+    
+    init(session: URLSession = .shared) {
+        self.session = session
         token = ""
         formatter.dateFormat = "SSS"
     }
@@ -218,8 +226,9 @@ public final class MoveoOne: @unchecked Sendable {
                 }
                 
                 let actor = sendDataActor()
+                let service = self.service
                 Task {
-                    await actor.sendDataToServer(dataToSend: dataToSend)
+                    await actor.sendDataToServer(service: service, dataToSend: dataToSend)
                 }
                 self.buffer.removeAll()
                 
@@ -253,13 +262,13 @@ public final class MoveoOne: @unchecked Sendable {
     
     @available(iOS 15.0, *)
     private actor sendDataActor {
-        func sendDataToServer(dataToSend: [MoveoOneEntity]) async {
-            let result = await MoveoOneService.shared.storeAnalyticsEvent(payload: MoveoOneAnalyticsRequest(events: dataToSend))
+        func sendDataToServer(service: MoveoOneService, dataToSend: [MoveoOneEntity]) async {
+            let result = await service.storeAnalyticsEvent(payload: MoveoOneAnalyticsRequest(events: dataToSend))
             switch result {
             case .success(let response):
-                MoveoOne.instance.log(msg: response)
+                service.log(msg: response)
             case .failure(let error):
-                MoveoOne.instance.log(msg: error)
+                service.log(msg: error)
             }
         }
     }
@@ -344,7 +353,7 @@ public final class MoveoOne: @unchecked Sendable {
         
         // Send prediction request asynchronously
         let predicionActor = predictionActor()
-        let result = await predicionActor.sendPredictionRequest(modelId: modelId.trimmingCharacters(in: .whitespacesAndNewlines), payload: predictionRequest)
+        let result = await predicionActor.sendPredictionRequest(service: self.service, modelId: modelId.trimmingCharacters(in: .whitespacesAndNewlines), payload: predictionRequest)
         
         // Calculate latency and send latency data asynchronously if enabled
         if self.calculateLatency {
@@ -367,8 +376,8 @@ public final class MoveoOne: @unchecked Sendable {
     
     @available(iOS 15.0, *)
     private actor predictionActor {
-        func sendPredictionRequest(modelId: String, payload: MoveoOnePredictionRequest) async -> Result<MoveoOnePredictionResponse, MoveoOneRequestError> {
-            return await MoveoOneService.shared.predict(modelId: modelId, payload: payload)
+        func sendPredictionRequest(service: MoveoOneService, modelId: String, payload: MoveoOnePredictionRequest) async -> Result<MoveoOnePredictionResponse, MoveoOneRequestError> {
+            return await service.predict(modelId: modelId, payload: payload)
         }
     }
     
@@ -390,18 +399,18 @@ public final class MoveoOne: @unchecked Sendable {
         
         // Send latency data asynchronously
         let latencyActor = latencyActor()
-        await latencyActor.sendLatencyData(payload: latencyRequest)
+        await latencyActor.sendLatencyData(service: self.service, payload: latencyRequest)
     }
     
     @available(iOS 15.0, *)
     private actor latencyActor {
-        func sendLatencyData(payload: MoveoOneLatencyRequest) async {
-            let result = await MoveoOneService.shared.logPredictionLatency(payload: payload)
+        func sendLatencyData(service: MoveoOneService, payload: MoveoOneLatencyRequest) async {
+            let result = await service.logPredictionLatency(payload: payload)
             switch result {
             case .success(let response):
-                MoveoOne.instance.log(msg: "Latency data sent successfully: \(response)")
+                service.log(msg: "Latency data sent successfully: \(response)")
             case .failure(let error):
-                MoveoOne.instance.log(msg: "Failed to send latency data: \(error)")
+                service.log(msg: "Failed to send latency data: \(error)")
             }
         }
     }

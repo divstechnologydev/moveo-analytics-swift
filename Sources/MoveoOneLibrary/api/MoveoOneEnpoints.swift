@@ -8,10 +8,17 @@
 import Foundation
 
 enum MoveoOneEnpoints {
-    case analyticsEvent(parameters: [String: Any])
-    case analyticsSyncEvent(parameters: [String: Any])
-    case predict(modelId: String, parameters: [String: Any])
-    case predictionLatency(parameters: [String: Any])
+    case analyticsEvent(token: String, parameters: [String: Any])
+    case analyticsSyncEvent(token: String, parameters: [String: Any])
+    case predict(token: String, modelId: String, parameters: [String: Any])
+    case predictionLatency(token: String, parameters: [String: Any])
+    
+    var token: String {
+        switch self {
+        case .analyticsEvent(let token, _), .analyticsSyncEvent(let token, _), .predict(let token, _, _), .predictionLatency(let token, _):
+            return token
+        }
+    }
 }
 
 extension MoveoOneEnpoints: MoveoOneEndpoint {
@@ -30,7 +37,7 @@ extension MoveoOneEnpoints: MoveoOneEndpoint {
             return "analytic/event"
         case .analyticsSyncEvent:
             return "analytic/event-sync"
-        case .predict(let modelId, _):
+        case .predict(_, let modelId, _):
             return "/api/models/\(modelId)/predict"
         case .predictionLatency:
             return "/api/prediction-latency"
@@ -48,7 +55,7 @@ extension MoveoOneEnpoints: MoveoOneEndpoint {
         switch self {
         default:
             return [
-                "Authorization": "\(MoveoOne.instance.getToken())",
+                "Authorization": "\(token)",
                 "Content-Type": "application/json;charset=utf-8"
             ]
         }
@@ -56,7 +63,7 @@ extension MoveoOneEnpoints: MoveoOneEndpoint {
     
     var body: [String: Any]? {
         switch self {
-        case .analyticsEvent(let parameters), .analyticsSyncEvent(let parameters), .predict(_, let parameters), .predictionLatency(let parameters):
+        case .analyticsEvent(_, let parameters), .analyticsSyncEvent(_, let parameters), .predict(_, _, let parameters), .predictionLatency(_, let parameters):
             return parameters
         default:
             return nil

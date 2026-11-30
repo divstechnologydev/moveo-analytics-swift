@@ -27,6 +27,8 @@ let package = Package(
                 .product(name: "Gzip", package: "GzipSwift"),
                 .product(name: "MultipartFormDataKit", package: "MultipartFormDataKit")
             ]),
-        
+        .testTarget(
+            name: "MoveoOneLibraryTests",
+            dependencies: ["MoveoOneLibrary"]),
     ]
 )
