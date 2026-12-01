@@ -35,16 +35,19 @@ final class EffectiveValues: @unchecked Sendable {
         /// The Token in use: sent on every request, and the one whose Remote
         /// Config is in use or awaited.
         var token = ""
+        /// Whether the Integrator left Remote Config on. While it is off no
+        /// Remote Config is fetched, held or put into effect.
+        var remoteConfigEnabled = true
         /// The Remote Config fetched for `token` in this launch, already
-        /// clamped. `nil` until a fetch succeeds, which reads as version 0
-        /// with nothing set.
+        /// clamped. `nil` until a fetch succeeds and whenever Remote Config
+        /// is off, which reads as version 0 with nothing set.
         var remoteConfig: RemoteConfig?
     }
 
     private let lock = NSLock()
     private var state = State()
 
-    /// The Token in use, as last given to `useRemoteConfig(ofToken:)`.
+    /// The Token in use, as last given to `use(token:remoteConfigEnabled:)`.
     var token: String {
         read { $0.token }
     }
@@ -150,34 +153,39 @@ final class EffectiveValues: @unchecked Sendable {
 
     // MARK: - Remote Config
 
-    /// Makes `token` the Token in use. A Remote Config fetched for another
-    /// Token is dropped in the same step; returns whether one was.
-    func useRemoteConfig(ofToken token: String) -> Bool {
+    /// Makes `token` the Token in use and turns Remote Config on or off. A
+    /// Remote Config that was fetched for another Token, or that is held as
+    /// Remote Config is turned off, is dropped in the same step; returns
+    /// whether one was.
+    func use(token: String, remoteConfigEnabled: Bool) -> Bool {
         write { state in
-            guard state.token != token else { return false }
+            let keepsRemoteConfig = remoteConfigEnabled && state.token == token
             state.token = token
-            let dropped = state.remoteConfig != nil
+            state.remoteConfigEnabled = remoteConfigEnabled
+            guard !keepsRemoteConfig, state.remoteConfig != nil else { return false }
             state.remoteConfig = nil
-            return dropped
+            return true
         }
     }
 
-    /// Whether a fetch for `token` is still worth making: it is the Token in
-    /// use, and no Remote Config has been fetched for it in this launch.
+    /// Whether a fetch for `token` is still worth making: Remote Config is
+    /// on, `token` is the Token in use, and no Remote Config has been fetched
+    /// for it in this launch.
     func awaitsRemoteConfig(forToken token: String) -> Bool {
-        read { $0.token == token && $0.remoteConfig == nil }
+        read { $0.remoteConfigEnabled && $0.token == token && $0.remoteConfig == nil }
     }
 
     /// Puts a fetched Remote Config into effect as a whole, its values clamped
-    /// to the allowed ranges. One fetched for a Token no longer in use is
-    /// discarded; returns whether it was applied.
+    /// to the allowed ranges. One fetched for a Token no longer in use, or
+    /// arriving after Remote Config was turned off, is discarded; returns
+    /// whether it was applied.
     func apply(_ remoteConfig: RemoteConfig, fetchedForToken token: String) -> Bool {
         var clamped = remoteConfig
         clamped.predictTimeoutMs = remoteConfig.predictTimeoutMs.map { Self.clamp($0, to: Self.predictTimeoutMsRange) }
         clamped.maxBufferSize = remoteConfig.maxBufferSize.map { Self.clamp($0, to: Self.maxBufferSizeRange) }
         clamped.flushIntervalMs = remoteConfig.flushIntervalMs.map { Self.clamp($0, to: Self.flushIntervalMsRange) }
         return write { state in
-            guard state.token == token else { return false }
+            guard state.remoteConfigEnabled, state.token == token else { return false }
             state.remoteConfig = clamped
             return true
         }

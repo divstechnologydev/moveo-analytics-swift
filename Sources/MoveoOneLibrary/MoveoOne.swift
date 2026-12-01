@@ -45,17 +45,30 @@ public final class MoveoOne: @unchecked Sendable {
         formatter.dateFormat = "SSS"
     }
     
+    /// Sets the Token the SDK identifies itself with, with Remote Config on.
     public func initialize(token: String) {
-        if effectiveValues.useRemoteConfig(ofToken: token) {
-            log(msg: "Remote Config of the previous Token dropped")
+        initialize(token: token, remoteConfigEnabled: true)
+    }
+
+    /// Sets the Token the SDK identifies itself with, and turns Remote Config
+    /// on or off. With it off the SDK never asks for the Organization's
+    /// Remote Config, and only Options and built-in defaults apply.
+    public func initialize(token: String, remoteConfigEnabled: Bool) {
+        let dropped = effectiveValues.use(token: token, remoteConfigEnabled: remoteConfigEnabled)
+        if !remoteConfigEnabled {
+            log(msg: "Remote Config is off")
+        }
+        if dropped {
+            log(msg: "Remote Config dropped")
             logEffectiveValues()
         }
         fetchRemoteConfig(token: token, retryingOnce: true)
     }
     
     /// Starts a background fetch of the Remote Config for `token`, unless
-    /// there is nothing to fetch: the Token is empty, is no longer the one in
-    /// use, or already has its Remote Config. Nothing waits for the fetch.
+    /// there is nothing to fetch: Remote Config is off, or the Token is empty,
+    /// is no longer the one in use, or already has its Remote Config. Nothing
+    /// waits for the fetch.
     private func fetchRemoteConfig(token: String, retryingOnce: Bool) {
         guard !token.isEmpty, effectiveValues.awaitsRemoteConfig(forToken: token) else { return }
         let service = self.service
