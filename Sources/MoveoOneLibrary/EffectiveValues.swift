@@ -49,8 +49,17 @@ final class EffectiveValues: @unchecked Sendable {
         read { $0.token }
     }
 
-    var predictTimeoutMs: Int {
-        read { $0.remoteConfig?.predictTimeoutMs ?? $0.options.predictTimeoutMs } ?? Self.defaultPredictTimeoutMs
+    private static func predictTimeoutMs(in state: State) -> Int {
+        state.remoteConfig?.predictTimeoutMs ?? state.options.predictTimeoutMs ?? defaultPredictTimeoutMs
+    }
+
+    /// What one `predict` call runs under: its predict timeout and the
+    /// version of the Remote Config in effect, 0 when none has been fetched.
+    /// Both are taken at the same moment, so a Remote Config arriving
+    /// meanwhile cannot leave the timeout of one beside the version of
+    /// another.
+    var valuesForOnePredict: (timeoutMs: Int, remoteConfigVersion: Int) {
+        read { (Self.predictTimeoutMs(in: $0), $0.remoteConfig?.version ?? 0) }
     }
 
     var maxBufferSize: Int {
@@ -96,7 +105,7 @@ final class EffectiveValues: @unchecked Sendable {
             }
             let remote = state.remoteConfig
             let options = state.options
-            let predictTimeoutMs = remote?.predictTimeoutMs ?? options.predictTimeoutMs ?? Self.defaultPredictTimeoutMs
+            let predictTimeoutMs = Self.predictTimeoutMs(in: state)
             let maxBufferSize = remote?.maxBufferSize ?? options.maxBufferSize ?? Self.defaultMaxBufferSize
             let loggingEnabled = Self.loggingEnabled(in: state)
             let latencyTrackingEnabled = Self.latencyTrackingEnabled(in: state)

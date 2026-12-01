@@ -418,12 +418,15 @@ public final class MoveoOne: @unchecked Sendable {
             session_id: self.sessionId
         )
         
+        // Read once, so the latency report states what this call was sent with.
+        let used = effectiveValues.valuesForOnePredict
+        
         // Record start time for latency calculation
         let startTime = CFAbsoluteTimeGetCurrent()
         
         // Send prediction request asynchronously
         let predicionActor = predictionActor()
-        let result = await predicionActor.sendPredictionRequest(service: self.service, modelId: modelId.trimmingCharacters(in: .whitespacesAndNewlines), payload: predictionRequest, timeoutMs: effectiveValues.predictTimeoutMs)
+        let result = await predicionActor.sendPredictionRequest(service: self.service, modelId: modelId.trimmingCharacters(in: .whitespacesAndNewlines), payload: predictionRequest, timeoutMs: used.timeoutMs)
         
         // Calculate latency and send latency data asynchronously if enabled
         if effectiveValues.latencyTrackingEnabled {
@@ -436,6 +439,8 @@ public final class MoveoOne: @unchecked Sendable {
                     modelId: modelId.trimmingCharacters(in: .whitespacesAndNewlines),
                     sessionId: self.sessionId,
                     totalExecutionTimeMs: totalExecutionTimeMs,
+                    predictTimeoutMs: used.timeoutMs,
+                    remoteConfigVersion: used.remoteConfigVersion,
                     result: result
                 )
             }
@@ -456,6 +461,8 @@ public final class MoveoOne: @unchecked Sendable {
         modelId: String,
         sessionId: String,
         totalExecutionTimeMs: Int,
+        predictTimeoutMs: Int,
+        remoteConfigVersion: Int,
         result: Result<MoveoOnePredictionResponse, MoveoOneRequestError>
     ) async {
         // Create latency request
@@ -464,7 +471,10 @@ public final class MoveoOne: @unchecked Sendable {
             session_id: sessionId,
             client: "swift", // Swift client identifier
             total_execution_time_ms: totalExecutionTimeMs,
-            latency_data: [:] // Empty dict as specified
+            latency_data: [
+                "predict_timeout_ms": String(predictTimeoutMs),
+                "remote_config_version": String(remoteConfigVersion),
+            ]
         )
         
         // Send latency data asynchronously
