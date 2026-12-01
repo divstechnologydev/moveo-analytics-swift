@@ -10,9 +10,13 @@ struct RemoteConfig {
     var version = 0
     var predictTimeoutMs: Int?
     var maxBufferSize: Int?
+    var flushIntervalMs: Int?
+    var loggingEnabled: Bool?
+    var latencyTrackingEnabled: Bool?
 
     /// Reads a response body. Unknown fields are ignored, and so is a known
-    /// field that is not a whole number. `nil` when the body is not a JSON object.
+    /// field of the wrong type: a number that is not whole, or anything but
+    /// true or false for a switch. `nil` when the body is not a JSON object.
     init?(responseBody: Data) {
         guard let fields = (try? JSONSerialization.jsonObject(with: responseBody)) as? [String: Any] else {
             return nil
@@ -20,6 +24,9 @@ struct RemoteConfig {
         version = Self.wholeNumber(fields["version"]) ?? 0
         predictTimeoutMs = Self.wholeNumber(fields["predict_timeout_ms"])
         maxBufferSize = Self.wholeNumber(fields["max_buffer_size"])
+        flushIntervalMs = Self.wholeNumber(fields["flush_interval_ms"])
+        loggingEnabled = Self.trueOrFalse(fields["logging_enabled"])
+        latencyTrackingEnabled = Self.trueOrFalse(fields["latency_tracking_enabled"])
     }
 
     private static func wholeNumber(_ value: Any?) -> Int? {
@@ -28,6 +35,14 @@ struct RemoteConfig {
             return nil
         }
         return number as? Int
+    }
+
+    private static func trueOrFalse(_ value: Any?) -> Bool? {
+        // The numbers 0 and 1 would read as false and true; they are not ours.
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else {
+            return nil
+        }
+        return number.boolValue
     }
 }
 

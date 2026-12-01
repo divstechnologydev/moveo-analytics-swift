@@ -9,16 +9,25 @@ final class EffectiveValues: @unchecked Sendable {
 
     static let defaultPredictTimeoutMs = 500
     static let defaultMaxBufferSize = 500
+    static let defaultFlushIntervalSeconds = 10
+    static let defaultLoggingEnabled = false
+    static let defaultLatencyTrackingEnabled = true
 
-    /// The allowed ranges, for Options and for values received in a Remote
-    /// Config alike. They are fixed here on purpose: nothing read at run time
-    /// can widen them.
+    /// The allowed ranges. They are fixed here on purpose: nothing read at
+    /// run time can widen them. The first two apply to Options and to values
+    /// received in a Remote Config alike.
     static let predictTimeoutMsRange = 100...5000
     static let maxBufferSizeRange = 10...5000
+    /// For a received value only: the flush interval Option is not clamped.
+    static let flushIntervalMsRange = 1000...300_000
 
     private struct Options {
         var predictTimeoutMs: Int?
         var maxBufferSize: Int?
+        /// In whole seconds, as the Integrator gave it.
+        var flushIntervalSeconds: Int?
+        var loggingEnabled: Bool?
+        var latencyTrackingEnabled: Bool?
     }
 
     private struct State {
@@ -48,20 +57,55 @@ final class EffectiveValues: @unchecked Sendable {
         read { $0.remoteConfig?.maxBufferSize ?? $0.options.maxBufferSize } ?? Self.defaultMaxBufferSize
     }
 
+    /// The flush interval in seconds. The Remote Config holds it in
+    /// milliseconds and the Option in whole seconds; this is either, as the
+    /// length of time the flush timer is scheduled for.
+    var flushInterval: TimeInterval {
+        read { Self.flushInterval(in: $0) }
+    }
+
+    private static func flushInterval(in state: State) -> TimeInterval {
+        if let remoteMs = state.remoteConfig?.flushIntervalMs {
+            return TimeInterval(remoteMs) / 1000
+        }
+        return TimeInterval(state.options.flushIntervalSeconds ?? defaultFlushIntervalSeconds)
+    }
+
+    var loggingEnabled: Bool {
+        read { Self.loggingEnabled(in: $0) }
+    }
+
+    var latencyTrackingEnabled: Bool {
+        read { Self.latencyTrackingEnabled(in: $0) }
+    }
+
+    private static func loggingEnabled(in state: State) -> Bool {
+        state.remoteConfig?.loggingEnabled ?? state.options.loggingEnabled ?? defaultLoggingEnabled
+    }
+
+    private static func latencyTrackingEnabled(in state: State) -> Bool {
+        state.remoteConfig?.latencyTrackingEnabled ?? state.options.latencyTrackingEnabled ?? defaultLatencyTrackingEnabled
+    }
+
     /// One line per effective value, stating the value and where it comes
     /// from, all taken at the same moment.
     var logDescription: [String] {
         read { state in
-            func source(remote: Int?, option: Int?) -> String {
+            func source(remote: Any?, option: Any?) -> String {
                 remote != nil ? "Remote Config" : option != nil ? "Option" : "default"
             }
             let remote = state.remoteConfig
             let options = state.options
             let predictTimeoutMs = remote?.predictTimeoutMs ?? options.predictTimeoutMs ?? Self.defaultPredictTimeoutMs
             let maxBufferSize = remote?.maxBufferSize ?? options.maxBufferSize ?? Self.defaultMaxBufferSize
+            let loggingEnabled = Self.loggingEnabled(in: state)
+            let latencyTrackingEnabled = Self.latencyTrackingEnabled(in: state)
             return [
                 "predict timeout: \(predictTimeoutMs) ms (\(source(remote: remote?.predictTimeoutMs, option: options.predictTimeoutMs)))",
                 "max buffer size: \(maxBufferSize) events (\(source(remote: remote?.maxBufferSize, option: options.maxBufferSize)))",
+                "flush interval: \(Self.flushInterval(in: state)) s (\(source(remote: remote?.flushIntervalMs, option: options.flushIntervalSeconds)))",
+                "logging: \(loggingEnabled ? "on" : "off") (\(source(remote: remote?.loggingEnabled, option: options.loggingEnabled)))",
+                "latency tracking: \(latencyTrackingEnabled ? "on" : "off") (\(source(remote: remote?.latencyTrackingEnabled, option: options.latencyTrackingEnabled)))",
             ]
         }
     }
@@ -80,6 +124,19 @@ final class EffectiveValues: @unchecked Sendable {
         let applied = Self.clamp(requested, to: Self.maxBufferSizeRange)
         write { $0.options.maxBufferSize = applied }
         return applied
+    }
+
+    /// Sets the flush interval Option, in whole seconds. It is not clamped.
+    func setFlushIntervalOption(seconds: Int) {
+        write { $0.options.flushIntervalSeconds = seconds }
+    }
+
+    func setLoggingOption(enabled: Bool) {
+        write { $0.options.loggingEnabled = enabled }
+    }
+
+    func setLatencyTrackingOption(enabled: Bool) {
+        write { $0.options.latencyTrackingEnabled = enabled }
     }
 
     // MARK: - Remote Config
@@ -109,6 +166,7 @@ final class EffectiveValues: @unchecked Sendable {
         var clamped = remoteConfig
         clamped.predictTimeoutMs = remoteConfig.predictTimeoutMs.map { Self.clamp($0, to: Self.predictTimeoutMsRange) }
         clamped.maxBufferSize = remoteConfig.maxBufferSize.map { Self.clamp($0, to: Self.maxBufferSizeRange) }
+        clamped.flushIntervalMs = remoteConfig.flushIntervalMs.map { Self.clamp($0, to: Self.flushIntervalMsRange) }
         return write { state in
             guard state.token == token else { return false }
             state.remoteConfig = clamped

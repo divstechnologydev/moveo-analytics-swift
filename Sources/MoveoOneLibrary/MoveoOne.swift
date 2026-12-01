@@ -14,18 +14,15 @@ public final class MoveoOne: @unchecked Sendable {
     
     private var buffer: [MoveoOneEntity] = [MoveoOneEntity]()
     
-    private var logging = false
-    private var flushInterval: Int = 10
     private var flushTimer: Timer? = nil
     private var started: Bool = false
     private var context: String = ""
     private var sessionId: String = ""
     
     private var customPush = false
-    private var calculateLatency = true
     
-    /// The Token in use, and the predict timeout and the max buffer size in
-    /// effect, read at each use.
+    /// The Token in use, and the value in effect for each setting the Remote
+    /// Config covers, read at each use.
     private let effectiveValues = EffectiveValues()
     
     private let formatter = DateFormatter()
@@ -89,12 +86,20 @@ public final class MoveoOne: @unchecked Sendable {
         return effectiveValues.token
     }
     
+    /// Turns the SDK's console log on or off. Off unless set. A value set in
+    /// the Organization's Remote Config is used in preference to this one.
     public func setLogging(enabled: Bool) {
-        self.logging = enabled
+        effectiveValues.setLoggingOption(enabled: enabled)
+        logEffectiveValues()
     }
     
+    /// Sets the flush interval in whole seconds: how long buffered events
+    /// wait before they are sent. 10 seconds unless set. A value set in the
+    /// Organization's Remote Config is used in preference to this one.
+    /// Applies from the next time the flush timer is scheduled.
     public func setFlushInterval(interval: Int) {
-        self.flushInterval = interval
+        effectiveValues.setFlushIntervalOption(seconds: interval)
+        logEffectiveValues()
     }
     
     /// Sets the predict timeout in milliseconds: the longest `predict` waits
@@ -123,8 +128,12 @@ public final class MoveoOne: @unchecked Sendable {
         return self.customPush
     }
     
+    /// Turns latency tracking on or off: whether a prediction latency report
+    /// is sent after each `predict`. On unless set. A value set in the
+    /// Organization's Remote Config is used in preference to this one.
     public func calculateLatency(enabled: Bool) {
-        self.calculateLatency = enabled
+        effectiveValues.setLatencyTrackingOption(enabled: enabled)
+        logEffectiveValues()
     }
     
     public func start(context: String, metadata: [String: String]?) {
@@ -337,7 +346,7 @@ public final class MoveoOne: @unchecked Sendable {
     
     private func setFlushTimeout() {
         log(msg: "setting flush timeout")
-        flushTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(flushInterval), repeats: false) { timer in
+        flushTimer = Timer.scheduledTimer(withTimeInterval: effectiveValues.flushInterval, repeats: false) { timer in
             self.flush()
         }
     }
@@ -357,7 +366,7 @@ public final class MoveoOne: @unchecked Sendable {
     }
     
     public func log(msg: Any) {
-        if self.logging {
+        if effectiveValues.loggingEnabled {
             print("MoveoOne -> ", msg)
         }
     }
@@ -417,7 +426,7 @@ public final class MoveoOne: @unchecked Sendable {
         let result = await predicionActor.sendPredictionRequest(service: self.service, modelId: modelId.trimmingCharacters(in: .whitespacesAndNewlines), payload: predictionRequest, timeoutMs: effectiveValues.predictTimeoutMs)
         
         // Calculate latency and send latency data asynchronously if enabled
-        if self.calculateLatency {
+        if effectiveValues.latencyTrackingEnabled {
             let endTime = CFAbsoluteTimeGetCurrent()
             let totalExecutionTimeMs = Int((endTime - startTime) * 1000)
             
