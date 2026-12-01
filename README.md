@@ -243,6 +243,10 @@ MoveoOne.instance.tick(
 
 Remote Config lets you change how the library behaves in apps that are already installed, without an app release. It is a set of values held in Moveo One for your organization. There is one Remote Config per organization, so it applies to every app that uses that organization's API token and to no other.
 
+### Where to set it
+
+Remote Config is set in the [Moveo One App](https://app.moveo.one/), in the settings of your organization. Changing it requires the admin role on the organization; other members can see the current values. No change to your app's code is needed: the library picks up whatever is set there.
+
 ### What it controls
 
 Remote Config can set the same five settings you can set in code:
