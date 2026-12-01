@@ -12,10 +12,13 @@ enum MoveoOneEnpoints {
     case analyticsSyncEvent(token: String, parameters: [String: Any])
     case predict(token: String, modelId: String, parameters: [String: Any])
     case predictionLatency(token: String, parameters: [String: Any])
+    case remoteConfig(token: String)
     
     var token: String {
         switch self {
         case .analyticsEvent(let token, _), .analyticsSyncEvent(let token, _), .predict(let token, _, _), .predictionLatency(let token, _):
+            return token
+        case .remoteConfig(let token):
             return token
         }
     }
@@ -41,6 +44,8 @@ extension MoveoOneEnpoints: MoveoOneEndpoint {
             return "/api/models/\(modelId)/predict"
         case .predictionLatency:
             return "/api/prediction-latency"
+        case .remoteConfig:
+            return "remote-config"
         }
     }
 
@@ -48,6 +53,8 @@ extension MoveoOneEnpoints: MoveoOneEndpoint {
         switch self {
         case .analyticsEvent, .analyticsSyncEvent, .predict, .predictionLatency:
             return .post
+        case .remoteConfig:
+            return .get
         }
     }
 
@@ -81,6 +88,11 @@ extension MoveoOneEnpoints: MoveoOneEndpoint {
     
     var queryParameters: [URLQueryItem]? {
         switch self {
+        case .remoteConfig:
+            return [
+                URLQueryItem(name: "platform", value: "swift"),
+                URLQueryItem(name: "lib_version", value: Constants.libVersion)
+            ]
         default:
             return nil
         }

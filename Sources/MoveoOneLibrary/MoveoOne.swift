@@ -38,14 +38,53 @@ public final class MoveoOne: @unchecked Sendable {
         MoveoOneService(session: session, sdk: self)
     }
     
-    init(session: URLSession = .shared) {
+    /// How long after a failed Remote Config fetch its one retry is made.
+    /// Fixed for Integrators; tests construct the SDK with a shorter one.
+    private let remoteConfigRetryDelay: TimeInterval
+    
+    init(session: URLSession = .shared, remoteConfigRetryDelay: TimeInterval = 5) {
         self.session = session
+        self.remoteConfigRetryDelay = remoteConfigRetryDelay
         token = ""
         formatter.dateFormat = "SSS"
     }
     
     public func initialize(token: String) {
         self.token = token
+        if effectiveValues.useRemoteConfig(ofToken: token) {
+            log(msg: "Remote Config of the previous Token dropped")
+            logEffectiveValues()
+        }
+        fetchRemoteConfig(token: token, retryingOnce: true)
+    }
+    
+    /// Starts a background fetch of the Remote Config for `token`, unless
+    /// there is nothing to fetch: the Token is empty, is no longer the one in
+    /// use, or already has its Remote Config. Nothing waits for the fetch.
+    private func fetchRemoteConfig(token: String, retryingOnce: Bool) {
+        guard !token.isEmpty, effectiveValues.awaitsRemoteConfig(forToken: token) else { return }
+        let service = self.service
+        Task {
+            switch await service.fetchRemoteConfig(token: token) {
+            case .success(let remoteConfig):
+                if self.effectiveValues.apply(remoteConfig, fetchedForToken: token) {
+                    self.log(msg: "Remote Config version \(remoteConfig.version) received")
+                    self.logEffectiveValues()
+                }
+            case .failure(let failure):
+                self.log(msg: "Remote Config fetch failed: \(failure.logDescription)")
+                guard retryingOnce, failure.mayPassOnRetry else { return }
+                try? await Task.sleep(nanoseconds: UInt64(self.remoteConfigRetryDelay * 1_000_000_000))
+                self.fetchRemoteConfig(token: token, retryingOnce: false)
+            }
+        }
+    }
+    
+    /// Logs each effective value and where it comes from.
+    private func logEffectiveValues() {
+        for line in effectiveValues.logDescription {
+            log(msg: line)
+        }
     }
     
     public func getToken() -> String {
@@ -68,6 +107,7 @@ public final class MoveoOne: @unchecked Sendable {
         if applied != timeoutMs {
             log(msg: "predict timeout: requested \(timeoutMs) ms is outside the allowed range, applied \(applied) ms")
         }
+        logEffectiveValues()
     }
     
     /// Sets the max buffer size: the number of buffered events at which a
@@ -78,6 +118,7 @@ public final class MoveoOne: @unchecked Sendable {
         if applied != size {
             log(msg: "max buffer size: requested \(size) events is outside the allowed range, applied \(applied) events")
         }
+        logEffectiveValues()
     }
     
     public func isCustomFlush() -> Bool {

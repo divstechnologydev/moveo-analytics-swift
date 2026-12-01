@@ -15,6 +15,11 @@ final class StubNetwork {
         var host: String { url.host ?? "" }
         var path: String { url.path }
 
+        var query: [String: String] {
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            return Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })
+        }
+
         var jsonBody: [String: Any] {
             (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
         }
@@ -37,6 +42,7 @@ final class StubNetwork {
 
     static let eventServiceHost = "api.moveo.one"
     static let dolphinHost = "dolphin-prod-229920351162.europe-west1.run.app"
+    static let remoteConfigPath = "/api/remote-config"
 
     /// The session to construct the SDK with.
     let session: URLSession
@@ -44,6 +50,7 @@ final class StubNetwork {
     private let lock = NSLock()
     private var recorded: [RecordedRequest] = []
     private var playbacks: [String: Playback] = [:]
+    private var pathPlaybacks: [String: Playback] = [:]
 
     init() {
         // URLSession instantiates protocol classes itself, so the only thing a
@@ -78,10 +85,21 @@ final class StubNetwork {
         playbacks[host] = playback
     }
 
+    /// Answers every later request to `path`, on any host, with `playback`.
+    /// Takes precedence over a playback configured for the host.
+    func play(_ playback: Playback, forPath path: String) {
+        lock.lock(); defer { lock.unlock() }
+        pathPlaybacks[path] = playback
+    }
+
+    func requests(toPath path: String) -> [RecordedRequest] {
+        requests.filter { $0.path == path }
+    }
+
     fileprivate func record(_ request: RecordedRequest) -> Playback {
         lock.lock(); defer { lock.unlock() }
         recorded.append(request)
-        return playbacks[request.host] ?? .response()
+        return pathPlaybacks[request.path] ?? playbacks[request.host] ?? .response()
     }
 }
 

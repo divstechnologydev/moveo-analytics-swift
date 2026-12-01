@@ -30,10 +30,10 @@ final class MoveoOneTests: XCTestCase {
         }
 
         // Then one flush request reaches the Event Service, carrying all 500 events
-        waitUntil { !self.network.requests.isEmpty }
-        XCTAssertEqual(network.requests.count, 1)
+        waitUntil { !self.analyticsRequests.isEmpty }
+        XCTAssertEqual(analyticsRequests.count, 1)
 
-        let request = try XCTUnwrap(network.requests.first)
+        let request = try XCTUnwrap(analyticsRequests.first)
         XCTAssertEqual(request.host, StubNetwork.eventServiceHost)
         XCTAssertEqual(request.path, "/api/analytic/event")
         XCTAssertEqual(request.method, "POST")
@@ -52,13 +52,13 @@ final class MoveoOneTests: XCTestCase {
 
         // Then nothing is sent while the interval is still running
         spinRunLoop(for: 0.5)
-        XCTAssertTrue(network.requests.isEmpty)
+        XCTAssertTrue(analyticsRequests.isEmpty)
 
         // And once it has passed, one flush request carries all three events
-        waitUntil { !self.network.requests.isEmpty }
-        XCTAssertEqual(network.requests.count, 1)
+        waitUntil { !self.analyticsRequests.isEmpty }
+        XCTAssertEqual(analyticsRequests.count, 1)
 
-        let request = try XCTUnwrap(network.requests.first)
+        let request = try XCTUnwrap(analyticsRequests.first)
         XCTAssertEqual(request.host, StubNetwork.eventServiceHost)
         XCTAssertEqual(request.path, "/api/analytic/event")
         XCTAssertEqual(
@@ -81,13 +81,13 @@ final class MoveoOneTests: XCTestCase {
 
         // Then nothing is sent yet
         spinRunLoop(for: 0.3)
-        XCTAssertTrue(network.requests.isEmpty)
+        XCTAssertTrue(analyticsRequests.isEmpty)
 
         // And the 20th event forces one flush carrying all 20
         sut.track(context: "checkout", moveoOneData: buttonTap())
-        waitUntil { !self.network.requests.isEmpty }
-        XCTAssertEqual(network.requests.count, 1)
-        XCTAssertEqual(events(in: try XCTUnwrap(network.requests.first)).count, 20)
+        waitUntil { !self.analyticsRequests.isEmpty }
+        XCTAssertEqual(analyticsRequests.count, 1)
+        XCTAssertEqual(events(in: try XCTUnwrap(analyticsRequests.first)).count, 20)
     }
 
     func testLoweringMaxBufferSizeBelowTheBufferedEventsFlushesOnTheNextTrackedEvent() throws {
@@ -102,13 +102,13 @@ final class MoveoOneTests: XCTestCase {
 
         // Then lowering it sends nothing by itself
         spinRunLoop(for: 0.3)
-        XCTAssertTrue(network.requests.isEmpty)
+        XCTAssertTrue(analyticsRequests.isEmpty)
 
         // And the next tracked event forces one flush carrying all 31 events
         sut.track(context: "checkout", moveoOneData: buttonTap())
-        waitUntil { !self.network.requests.isEmpty }
-        XCTAssertEqual(network.requests.count, 1)
-        XCTAssertEqual(events(in: try XCTUnwrap(network.requests.first)).count, 31)
+        waitUntil { !self.analyticsRequests.isEmpty }
+        XCTAssertEqual(analyticsRequests.count, 1)
+        XCTAssertEqual(events(in: try XCTUnwrap(analyticsRequests.first)).count, 31)
     }
 
     func testMaxBufferSizeBelowTheAllowedRangeIsClampedTo10() throws {
@@ -123,13 +123,13 @@ final class MoveoOneTests: XCTestCase {
 
         // Then nothing is sent yet
         spinRunLoop(for: 0.3)
-        XCTAssertTrue(network.requests.isEmpty)
+        XCTAssertTrue(analyticsRequests.isEmpty)
 
         // And the 10th event forces one flush carrying all 10
         sut.track(context: "checkout", moveoOneData: buttonTap())
-        waitUntil { !self.network.requests.isEmpty }
-        XCTAssertEqual(network.requests.count, 1)
-        XCTAssertEqual(events(in: try XCTUnwrap(network.requests.first)).count, 10)
+        waitUntil { !self.analyticsRequests.isEmpty }
+        XCTAssertEqual(analyticsRequests.count, 1)
+        XCTAssertEqual(events(in: try XCTUnwrap(analyticsRequests.first)).count, 10)
     }
 
     func testMaxBufferSizeAboveTheAllowedRangeIsClampedTo5000() throws {
@@ -144,13 +144,13 @@ final class MoveoOneTests: XCTestCase {
 
         // Then nothing is sent yet
         spinRunLoop(for: 0.3)
-        XCTAssertTrue(network.requests.isEmpty)
+        XCTAssertTrue(analyticsRequests.isEmpty)
 
         // And the 5000th event forces one flush carrying all 5000
         sut.track(context: "checkout", moveoOneData: buttonTap())
-        waitUntil { !self.network.requests.isEmpty }
-        XCTAssertEqual(network.requests.count, 1)
-        XCTAssertEqual(events(in: try XCTUnwrap(network.requests.first)).count, 5000)
+        waitUntil { !self.analyticsRequests.isEmpty }
+        XCTAssertEqual(analyticsRequests.count, 1)
+        XCTAssertEqual(events(in: try XCTUnwrap(analyticsRequests.first)).count, 5000)
     }
 
     // MARK: - Predict
@@ -167,7 +167,7 @@ final class MoveoOneTests: XCTestCase {
             response.message,
             "MoveoOne must be started before using predict method. Call start() first."
         )
-        XCTAssertTrue(network.requests.isEmpty)
+        XCTAssertTrue(analyticsRequests.isEmpty)
     }
 
     func testPredictReturnsTimeoutWhenTheResponseDoesNotArriveInTime() async throws {
@@ -343,7 +343,7 @@ final class MoveoOneTests: XCTestCase {
         }
 
         // Then each gets a log line stating the requested and the applied value
-        let lines = output.split(separator: "\n").map(String.init)
+        let lines = output.split(separator: "\n").map(String.init).filter { $0.contains("outside the allowed range") }
         XCTAssertEqual(lines.count, 2)
         XCTAssertTrue(lines.contains { $0.contains("predict timeout") && $0.contains("requested 60000 ms") && $0.contains("applied 5000 ms") }, output)
         XCTAssertTrue(lines.contains { $0.contains("max buffer size") && $0.contains("requested 1 events") && $0.contains("applied 10 events") }, output)
@@ -361,8 +361,8 @@ final class MoveoOneTests: XCTestCase {
             sut.setMaxBufferSize(size: 5000)
         }
 
-        // Then nothing is logged
-        XCTAssertEqual(output, "")
+        // Then nothing is logged about clamping
+        XCTAssertFalse(output.contains("outside the allowed range"), output)
     }
 
     func testClampedOptionsAreNotLoggedWhenLoggingIsDisabled() {
@@ -378,44 +378,10 @@ final class MoveoOneTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private static let prediction = #"{"prediction_probability": 0.87, "prediction_binary": true}"#
+    private static let prediction = TestSupport.prediction
 
-    private func buttonTap() -> MoveoOneData {
-        MoveoOneData(semanticGroup: "cart", id: "pay-button", type: .button, action: .tap, value: "Pay")
-    }
-
-    private func events(in request: StubNetwork.RecordedRequest) -> [[String: Any]] {
-        request.jsonBody["events"] as? [[String: Any]] ?? []
-    }
-
-    /// Spins the main run loop, so timers and network callbacks fire, until
-    /// `condition` holds or `timeout` passes.
-    private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition() && Date() < deadline {
-            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
-        }
-    }
-
-    private func spinRunLoop(for duration: TimeInterval) {
-        waitUntil(timeout: duration) { false }
-    }
-
-    /// Runs `body` and returns what it printed to the console, which is where
-    /// the SDK's log goes. Only for short output: nothing drains the pipe
-    /// while `body` runs.
-    private func consoleOutput(_ body: () -> Void) -> String {
-        let pipe = Pipe()
-        fflush(stdout)
-        let console = dup(STDOUT_FILENO)
-        dup2(pipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
-
-        body()
-
-        fflush(stdout)
-        dup2(console, STDOUT_FILENO)
-        close(console)
-        pipe.fileHandleForWriting.closeFile()
-        return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    /// Everything sent except the Remote Config fetch that `initialize` starts.
+    private var analyticsRequests: [StubNetwork.RecordedRequest] {
+        network.requests.filter { $0.path != StubNetwork.remoteConfigPath }
     }
 }

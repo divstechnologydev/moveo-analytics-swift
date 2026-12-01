@@ -1,15 +1,16 @@
 import Foundation
 
-/// The one place that decides which value is in effect: the
-/// Option the Integrator set in code if there is one, otherwise the built-in
-/// default. Safe to read while another thread changes it.
+/// The one place that decides which value is in effect: the Remote Config
+/// value if one is set, otherwise the Option the Integrator set in code,
+/// otherwise the built-in default. Safe to read while another thread changes it.
 final class EffectiveValues: @unchecked Sendable {
 
     static let defaultPredictTimeoutMs = 500
     static let defaultMaxBufferSize = 500
 
-    /// The allowed ranges. They are fixed here on purpose: nothing read at
-    /// run time can widen them.
+    /// The allowed ranges, for Options and for values received in a Remote
+    /// Config alike. They are fixed here on purpose: nothing read at run time
+    /// can widen them.
     static let predictTimeoutMsRange = 100...5000
     static let maxBufferSizeRange = 10...5000
 
@@ -18,22 +19,50 @@ final class EffectiveValues: @unchecked Sendable {
         var maxBufferSize: Int?
     }
 
+    private struct State {
+        var options = Options()
+        /// The Token whose Remote Config is in use or awaited.
+        var token = ""
+        /// The Remote Config fetched for `token` in this launch, already
+        /// clamped. `nil` until a fetch succeeds, which reads as version 0
+        /// with nothing set.
+        var remoteConfig: RemoteConfig?
+    }
+
     private let lock = NSLock()
-    private var options = Options()
+    private var state = State()
 
     var predictTimeoutMs: Int {
-        read { $0.predictTimeoutMs } ?? Self.defaultPredictTimeoutMs
+        read { $0.remoteConfig?.predictTimeoutMs ?? $0.options.predictTimeoutMs } ?? Self.defaultPredictTimeoutMs
     }
 
     var maxBufferSize: Int {
-        read { $0.maxBufferSize } ?? Self.defaultMaxBufferSize
+        read { $0.remoteConfig?.maxBufferSize ?? $0.options.maxBufferSize } ?? Self.defaultMaxBufferSize
+    }
+
+    /// One line per effective value, stating the value and where it comes
+    /// from, all taken at the same moment.
+    var logDescription: [String] {
+        read { state in
+            func source(remote: Int?, option: Int?) -> String {
+                remote != nil ? "Remote Config" : option != nil ? "Option" : "default"
+            }
+            let remote = state.remoteConfig
+            let options = state.options
+            let predictTimeoutMs = remote?.predictTimeoutMs ?? options.predictTimeoutMs ?? Self.defaultPredictTimeoutMs
+            let maxBufferSize = remote?.maxBufferSize ?? options.maxBufferSize ?? Self.defaultMaxBufferSize
+            return [
+                "predict timeout: \(predictTimeoutMs) ms (\(source(remote: remote?.predictTimeoutMs, option: options.predictTimeoutMs)))",
+                "max buffer size: \(maxBufferSize) events (\(source(remote: remote?.maxBufferSize, option: options.maxBufferSize)))",
+            ]
+        }
     }
 
     /// Sets the predict timeout Option and returns the value applied, which
     /// differs from `requested` when that was outside the allowed range.
     func setPredictTimeoutOption(ms requested: Int) -> Int {
         let applied = Self.clamp(requested, to: Self.predictTimeoutMsRange)
-        write { $0.predictTimeoutMs = applied }
+        write { $0.options.predictTimeoutMs = applied }
         return applied
     }
 
@@ -41,21 +70,55 @@ final class EffectiveValues: @unchecked Sendable {
     /// differs from `requested` when that was outside the allowed range.
     func setMaxBufferSizeOption(events requested: Int) -> Int {
         let applied = Self.clamp(requested, to: Self.maxBufferSizeRange)
-        write { $0.maxBufferSize = applied }
+        write { $0.options.maxBufferSize = applied }
         return applied
+    }
+
+    // MARK: - Remote Config
+
+    /// Makes `token` the Token whose Remote Config is in use. A Remote Config
+    /// fetched for another Token is dropped; returns whether one was.
+    func useRemoteConfig(ofToken token: String) -> Bool {
+        write { state in
+            guard state.token != token else { return false }
+            state.token = token
+            let dropped = state.remoteConfig != nil
+            state.remoteConfig = nil
+            return dropped
+        }
+    }
+
+    /// Whether a fetch for `token` is still worth making: it is the Token in
+    /// use, and no Remote Config has been fetched for it in this launch.
+    func awaitsRemoteConfig(forToken token: String) -> Bool {
+        read { $0.token == token && $0.remoteConfig == nil }
+    }
+
+    /// Puts a fetched Remote Config into effect as a whole, its values clamped
+    /// to the allowed ranges. One fetched for a Token no longer in use is
+    /// discarded; returns whether it was applied.
+    func apply(_ remoteConfig: RemoteConfig, fetchedForToken token: String) -> Bool {
+        var clamped = remoteConfig
+        clamped.predictTimeoutMs = remoteConfig.predictTimeoutMs.map { Self.clamp($0, to: Self.predictTimeoutMsRange) }
+        clamped.maxBufferSize = remoteConfig.maxBufferSize.map { Self.clamp($0, to: Self.maxBufferSizeRange) }
+        return write { state in
+            guard state.token == token else { return false }
+            state.remoteConfig = clamped
+            return true
+        }
     }
 
     private static func clamp(_ value: Int, to range: ClosedRange<Int>) -> Int {
         min(max(value, range.lowerBound), range.upperBound)
     }
 
-    private func read<T>(_ body: (Options) -> T) -> T {
+    private func read<T>(_ body: (State) -> T) -> T {
         lock.lock(); defer { lock.unlock() }
-        return body(options)
+        return body(state)
     }
 
-    private func write(_ body: (inout Options) -> Void) {
+    private func write<T>(_ body: (inout State) -> T) -> T {
         lock.lock(); defer { lock.unlock() }
-        body(&options)
+        return body(&state)
     }
 }
