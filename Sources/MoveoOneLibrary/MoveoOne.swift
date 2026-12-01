@@ -17,7 +17,6 @@ public final class MoveoOne: @unchecked Sendable {
     
     private var logging = false
     private var flushInterval: Int = 10
-    private var maxThreashold: Int = 500
     private var flushTimer: Timer? = nil
     private var started: Bool = false
     private var context: String = ""
@@ -25,6 +24,9 @@ public final class MoveoOne: @unchecked Sendable {
     
     private var customPush = false
     private var calculateLatency = true
+    
+    /// The predict timeout and the max buffer size in effect, read at each use.
+    private let effectiveValues = EffectiveValues()
     
     private let formatter = DateFormatter()
     
@@ -56,6 +58,26 @@ public final class MoveoOne: @unchecked Sendable {
     
     public func setFlushInterval(interval: Int) {
         self.flushInterval = interval
+    }
+    
+    /// Sets the predict timeout in milliseconds: the longest `predict` waits
+    /// for data from the server. Allowed range 100 to 5000; a value outside it
+    /// is clamped to the nearest limit. Applies from the next `predict` call.
+    public func setPredictTimeout(timeoutMs: Int) {
+        let applied = effectiveValues.setPredictTimeoutOption(ms: timeoutMs)
+        if applied != timeoutMs {
+            log(msg: "predict timeout: requested \(timeoutMs) ms is outside the allowed range, applied \(applied) ms")
+        }
+    }
+    
+    /// Sets the max buffer size: the number of buffered events at which a
+    /// flush is forced. Allowed range 10 to 5000; a value outside it is
+    /// clamped to the nearest limit. Applies from the next tracked event.
+    public func setMaxBufferSize(size: Int) {
+        let applied = effectiveValues.setMaxBufferSizeOption(events: size)
+        if applied != size {
+            log(msg: "max buffer size: requested \(size) events is outside the allowed range, applied \(applied) events")
+        }
     }
     
     public func isCustomFlush() -> Bool {
@@ -169,7 +191,7 @@ public final class MoveoOne: @unchecked Sendable {
     
     private func flushOrRecord(isStopOrStart: Bool) {
         if !customPush {
-            if buffer.count >= maxThreashold || isStopOrStart {
+            if buffer.count >= effectiveValues.maxBufferSize || isStopOrStart {
                 flush()
             } else {
                 if flushTimer == nil {
@@ -353,7 +375,7 @@ public final class MoveoOne: @unchecked Sendable {
         
         // Send prediction request asynchronously
         let predicionActor = predictionActor()
-        let result = await predicionActor.sendPredictionRequest(service: self.service, modelId: modelId.trimmingCharacters(in: .whitespacesAndNewlines), payload: predictionRequest)
+        let result = await predicionActor.sendPredictionRequest(service: self.service, modelId: modelId.trimmingCharacters(in: .whitespacesAndNewlines), payload: predictionRequest, timeoutMs: effectiveValues.predictTimeoutMs)
         
         // Calculate latency and send latency data asynchronously if enabled
         if self.calculateLatency {
@@ -376,8 +398,8 @@ public final class MoveoOne: @unchecked Sendable {
     
     @available(iOS 15.0, *)
     private actor predictionActor {
-        func sendPredictionRequest(service: MoveoOneService, modelId: String, payload: MoveoOnePredictionRequest) async -> Result<MoveoOnePredictionResponse, MoveoOneRequestError> {
-            return await service.predict(modelId: modelId, payload: payload)
+        func sendPredictionRequest(service: MoveoOneService, modelId: String, payload: MoveoOnePredictionRequest, timeoutMs: Int) async -> Result<MoveoOnePredictionResponse, MoveoOneRequestError> {
+            return await service.predict(modelId: modelId, payload: payload, timeoutMs: timeoutMs)
         }
     }
     

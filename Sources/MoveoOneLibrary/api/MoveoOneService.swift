@@ -11,7 +11,7 @@ import Foundation
 protocol MoveoOneServicable {
      func storeAnalyticsEvent(payload: MoveoOneAnalyticsRequest) async -> Result<SaveDataResponse, MoveoOneRequestError>
      func storeAnalyticsSyncEvent(payload: MoveoOneAnalyticsRequest) async -> Result<MoveoOneAnalyticsResponse, MoveoOneRequestError>
-     func predict(modelId: String, payload: MoveoOnePredictionRequest) async -> Result<MoveoOnePredictionResponse, MoveoOneRequestError>
+     func predict(modelId: String, payload: MoveoOnePredictionRequest, timeoutMs: Int) async -> Result<MoveoOnePredictionResponse, MoveoOneRequestError>
      func logPredictionLatency(payload: MoveoOneLatencyRequest) async -> Result<MoveoOneLatencyResponse, MoveoOneRequestError>
  }
 
@@ -33,8 +33,8 @@ struct MoveoOneService: MoveoOneHTTPClient, MoveoOneServicable {
         return await sendRequest(endpoint: MoveoOneEnpoints.analyticsSyncEvent(token: sdk.getToken(), parameters: payload.dictionary ?? [String: Any] ()), responseModel: MoveoOneAnalyticsResponse.self)
     }
     
-    func predict(modelId: String, payload: MoveoOnePredictionRequest) async -> Result<MoveoOnePredictionResponse, MoveoOneRequestError> {
-        return await sendPredictionRequest(endpoint: MoveoOneEnpoints.predict(token: sdk.getToken(), modelId: modelId, parameters: payload.dictionary ?? [String: Any]()), responseModel: MoveoOnePredictionResponse.self)
+    func predict(modelId: String, payload: MoveoOnePredictionRequest, timeoutMs: Int) async -> Result<MoveoOnePredictionResponse, MoveoOneRequestError> {
+        return await sendPredictionRequest(endpoint: MoveoOneEnpoints.predict(token: sdk.getToken(), modelId: modelId, parameters: payload.dictionary ?? [String: Any]()), responseModel: MoveoOnePredictionResponse.self, timeoutMs: timeoutMs)
     }
     
     func logPredictionLatency(payload: MoveoOneLatencyRequest) async -> Result<MoveoOneLatencyResponse, MoveoOneRequestError> {
