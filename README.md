@@ -692,6 +692,16 @@ xcodebuild test \
 
 Use the name of any simulator you have installed (`xcrun simctl list devices available` lists them). To run a single test, add `-only-testing:MoveoOneLibraryTests/MoveoOneTests/<testName>`.
 
+One test calls `initialize` from several threads at once. A data race only fails it under Thread Sanitizer, so when changing how the SDK holds its state, also run:
+
+```bash
+TEST_RUNNER_TSAN_OPTIONS="halt_on_error=1" xcodebuild test \
+  -scheme MoveoOneLibrary \
+  -destination 'platform=iOS Simulator,name=iPhone 16' \
+  -enableThreadSanitizer YES \
+  -only-testing:MoveoOneLibraryTests/RemoteConfigTests/testConcurrentInitializeCallsWithDifferentTokensLeaveOneTokenInUseForRequestsAndRemoteConfigAlike
+```
+
 The tests never touch the network. They construct the SDK with a stubbed network session (`Tests/MoveoOneLibraryTests/StubNetwork.swift`) that records every outgoing request and plays back configured responses, then drive the SDK's public methods and assert on those requests and on the returned results.
 
 ---

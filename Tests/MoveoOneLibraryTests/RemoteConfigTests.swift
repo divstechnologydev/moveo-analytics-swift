@@ -657,6 +657,41 @@ final class RemoteConfigTests: XCTestCase {
         XCTAssertEqual(message, "Request timed out after 500 milliseconds")
     }
 
+    func testConcurrentInitializeCallsWithDifferentTokensLeaveOneTokenInUseForRequestsAndRemoteConfigAlike() {
+        // Given two threads that keep initializing with different Tokens while a third reads the Token
+        playRemoteConfig(#"{"version": 3, "predict_timeout_ms": 150}"#)
+        let sut = self.sut!
+        let finished = expectation(description: "threads finished")
+        finished.expectedFulfillmentCount = 3
+        for token in ["first-token", "second-token"] {
+            Thread.detachNewThread {
+                for _ in 1...50 { sut.initialize(token: token) }
+                finished.fulfill()
+            }
+        }
+        Thread.detachNewThread {
+            for _ in 1...200 { _ = sut.getToken() }
+            finished.fulfill()
+        }
+        wait(for: [finished], timeout: 10)
+
+        // When every fetch they started has been answered
+        var sent = -1
+        while sent != remoteConfigRequests.count {
+            sent = remoteConfigRequests.count
+            spinRunLoop(for: 0.5)
+        }
+
+        // Then the Token in use is one of the two
+        let token = sut.getToken()
+        XCTAssertTrue(["first-token", "second-token"].contains(token), token)
+
+        // And the Remote Config held is that Token's: initializing with it again fetches nothing
+        sut.initialize(token: token)
+        spinRunLoop(for: 0.5)
+        XCTAssertEqual(remoteConfigRequests.count, sent)
+    }
+
     @MainActor
     func testReturningToAnEarlierTokenFetchesItsRemoteConfigAgain() async throws {
         playRemoteConfig(#"{"version": 3, "predict_timeout_ms": 150}"#)

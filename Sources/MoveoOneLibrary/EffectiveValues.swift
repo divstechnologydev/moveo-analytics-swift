@@ -2,7 +2,9 @@ import Foundation
 
 /// The one place that decides which value is in effect: the Remote Config
 /// value if one is set, otherwise the Option the Integrator set in code,
-/// otherwise the built-in default. Safe to read while another thread changes it.
+/// otherwise the built-in default. It also holds the Token, so that the Token
+/// sent on requests and the Token whose Remote Config is in effect are one
+/// value and cannot disagree. Safe to read while another thread changes it.
 final class EffectiveValues: @unchecked Sendable {
 
     static let defaultPredictTimeoutMs = 500
@@ -21,7 +23,8 @@ final class EffectiveValues: @unchecked Sendable {
 
     private struct State {
         var options = Options()
-        /// The Token whose Remote Config is in use or awaited.
+        /// The Token in use: sent on every request, and the one whose Remote
+        /// Config is in use or awaited.
         var token = ""
         /// The Remote Config fetched for `token` in this launch, already
         /// clamped. `nil` until a fetch succeeds, which reads as version 0
@@ -31,6 +34,11 @@ final class EffectiveValues: @unchecked Sendable {
 
     private let lock = NSLock()
     private var state = State()
+
+    /// The Token in use, as last given to `useRemoteConfig(ofToken:)`.
+    var token: String {
+        read { $0.token }
+    }
 
     var predictTimeoutMs: Int {
         read { $0.remoteConfig?.predictTimeoutMs ?? $0.options.predictTimeoutMs } ?? Self.defaultPredictTimeoutMs
@@ -76,8 +84,8 @@ final class EffectiveValues: @unchecked Sendable {
 
     // MARK: - Remote Config
 
-    /// Makes `token` the Token whose Remote Config is in use. A Remote Config
-    /// fetched for another Token is dropped; returns whether one was.
+    /// Makes `token` the Token in use. A Remote Config fetched for another
+    /// Token is dropped in the same step; returns whether one was.
     func useRemoteConfig(ofToken token: String) -> Bool {
         write { state in
             guard state.token != token else { return false }

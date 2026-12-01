@@ -13,7 +13,6 @@ public final class MoveoOne: @unchecked Sendable {
     public static let instance: MoveoOne = MoveoOne()
     
     private var buffer: [MoveoOneEntity] = [MoveoOneEntity]()
-    private var token: String
     
     private var logging = false
     private var flushInterval: Int = 10
@@ -25,7 +24,8 @@ public final class MoveoOne: @unchecked Sendable {
     private var customPush = false
     private var calculateLatency = true
     
-    /// The predict timeout and the max buffer size in effect, read at each use.
+    /// The Token in use, and the predict timeout and the max buffer size in
+    /// effect, read at each use.
     private let effectiveValues = EffectiveValues()
     
     private let formatter = DateFormatter()
@@ -45,12 +45,10 @@ public final class MoveoOne: @unchecked Sendable {
     init(session: URLSession = .shared, remoteConfigRetryDelay: TimeInterval = 5) {
         self.session = session
         self.remoteConfigRetryDelay = remoteConfigRetryDelay
-        token = ""
         formatter.dateFormat = "SSS"
     }
     
     public func initialize(token: String) {
-        self.token = token
         if effectiveValues.useRemoteConfig(ofToken: token) {
             log(msg: "Remote Config of the previous Token dropped")
             logEffectiveValues()
@@ -88,7 +86,7 @@ public final class MoveoOne: @unchecked Sendable {
     }
     
     public func getToken() -> String {
-        return self.token
+        return effectiveValues.token
     }
     
     public func setLogging(enabled: Bool) {
