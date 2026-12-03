@@ -2,7 +2,7 @@
 
 <img src="https://www.moveo.one/assets/og_white.png" alt="Moveo Analytics Logo" width="200" />
 
-**Current version: 1.0.17**
+**Current version: 1.1.0**
 
 A powerful analytics library for iOS applications that provides comprehensive user interaction tracking and behavioral analysis through the Moveo One platform.
 
@@ -16,11 +16,14 @@ A powerful analytics library for iOS applications that provides comprehensive us
    - [Setup](#setup)
    - [Metadata and Additional Metadata](#metadata-and-additional-metadata)
    - [Track Data](#track-data)
-3. [Event Types and Actions](#event-types-and-actions)
-4. [Comprehensive Example Usage](#comprehensive-example-usage)
-5. [Obtain API Key](#obtain-api-key)
-6. [Dashboard Access](#dashboard-access)
-7. [Support](#support)
+3. [Remote Config](#remote-config)
+4. [Event Types and Actions](#event-types-and-actions)
+5. [Comprehensive Example Usage](#comprehensive-example-usage)
+6. [Obtain API Key](#obtain-api-key)
+7. [Dashboard Access](#dashboard-access)
+8. [Prediction API](#prediction-api)
+9. [Support](#support)
+10. [Contributing](#contributing)
 
 ## Introduction
 
@@ -61,15 +64,43 @@ MoveoOne.instance.initialize(token: "YOUR_API_KEY")
 
 ### Setup
 
-Configure additional parameters as needed:
+Configure additional parameters as needed. Every setter is optional; a setting you leave alone uses its default.
 
 ```swift
-// Set flush interval (in seconds)
-MoveoOne.instance.setFlushInterval(interval: 20000)
+// Flush interval, in whole seconds: how long buffered events wait before they are sent.
+// A value set in Remote Config overrides this one.
+MoveoOne.instance.setFlushInterval(interval: 20)
 
-// Enable logging for debugging
+// Logging to the device console, for debugging.
+// A value set in Remote Config overrides this one.
 MoveoOne.instance.setLogging(enabled: true)
+
+// Latency tracking for predictions.
+// A value set in Remote Config overrides this one.
+MoveoOne.instance.calculateLatency(enabled: true)
+
+// Predict timeout, in milliseconds.
+// A value set in Remote Config overrides this one.
+MoveoOne.instance.setPredictTimeout(timeoutMs: 800)
+
+// Max buffer size, in events: the number of buffered events at which a flush is forced.
+// A value set in Remote Config overrides this one.
+MoveoOne.instance.setMaxBufferSize(size: 200)
 ```
+
+| Setter | Unit | Default | Allowed range |
+|--------|------|---------|---------------|
+| `setFlushInterval(interval:)` | whole seconds | 10 | not limited |
+| `setLogging(enabled:)` | `true` / `false` | `false` | |
+| `calculateLatency(enabled:)` | `true` / `false` | `true` | |
+| `setPredictTimeout(timeoutMs:)` | milliseconds | 500 | 100 to 5000 |
+| `setMaxBufferSize(size:)` | events | 500 | 10 to 5000 |
+
+`setPredictTimeout(timeoutMs:)` and `setMaxBufferSize(size:)` are new in version 1.1.0. A value outside the allowed range is not rejected: it is clamped to the nearest limit, and the library logs that it did so when logging is enabled. For example, `setPredictTimeout(timeoutMs: 50)` applies 100 ms.
+
+A new predict timeout applies from the next `predict` call, a new max buffer size from the next tracked event, and a new flush interval from the next time the flush timer is scheduled.
+
+Each of these five settings can also be set in [Remote Config](#remote-config), and a value set there overrides the one set in code.
 
 ### Metadata and Additional Metadata
 
@@ -207,6 +238,64 @@ MoveoOne.instance.tick(
 - **Semantic groups** are logical units **within a context** that group related elements
 - Depending on the application, this could be a group of elements or an entire screen (most common)
 - Examples: `navigation`, `user_input`, `content_interaction`
+
+## Remote Config
+
+Remote Config lets you change how the library behaves in apps that are already installed, without an app release. It is a set of values held in Moveo One for your organization. There is one Remote Config per organization, so it applies to every app that uses that organization's API token and to no other.
+
+### Where to set it
+
+Remote Config is set in the [Moveo One App](https://app.moveo.one/), in the settings of your organization. Changing it requires the admin role on the organization; other members can see the current values. No change to your app's code is needed: the library picks up whatever is set there.
+
+### What it controls
+
+Remote Config can set the same five settings you can set in code:
+
+| Setting | Setter in code | Remote Config range |
+|---------|----------------|---------------------|
+| Predict timeout | `setPredictTimeout(timeoutMs:)` | 100 to 5000 ms |
+| Max buffer size | `setMaxBufferSize(size:)` | 10 to 5000 events |
+| Flush interval | `setFlushInterval(interval:)` | 1 to 300 seconds |
+| Logging | `setLogging(enabled:)` | on / off |
+| Latency tracking | `calculateLatency(enabled:)` | on / off |
+
+Each setting is independent: your organization can set one remotely and leave the others unset. Nothing else is remotely configurable.
+
+### Precedence
+
+For each setting, the library uses the first of these that is set:
+
+1. the value in **Remote Config**,
+2. the value **set in code** with the setter,
+3. the **default**.
+
+A remote value overrides the setter in both directions. Logging enabled in code can be switched off remotely, and latency tracking disabled in code can be switched on remotely. If your organization sets nothing in Remote Config, the library behaves exactly as your code and the defaults say.
+
+Remotely enabled logging prints to the device console exactly as `setLogging(enabled: true)` does, which includes the full outgoing requests with your API token. It is intended for short diagnostic periods and should be switched off again afterwards.
+
+### When it is fetched
+
+- The library fetches Remote Config when you call `initialize` with a non-empty token, and at no other time. There is no periodic refresh and no refresh when the app returns to the foreground.
+- The fetch runs in the background. `initialize` returns immediately, and tracking, flushing and `predict` never wait for it.
+- Once the fetch has succeeded, calling `initialize` again with the same token makes no further request during that launch. Calling it with a different token discards the values fetched for the previous one and fetches for the new one.
+- If the fetch fails, the app carries on with the values set in code or the defaults. A failure that may be momentary (no connection, a timeout, a server error) is retried once, 5 seconds later.
+- A fetched value is used from the moment it arrives: the predict timeout by the next `predict` call, the max buffer size by the next tracked event, the flush interval from the next time the flush timer is scheduled, and logging and latency tracking immediately.
+
+A change made to Remote Config therefore reaches each device the next time the app is launched on it.
+
+### Nothing is stored on the device
+
+Remote Config is held in memory only. The library writes nothing to your app's storage for it. Each launch therefore uses the values set in code or the defaults until the fetch returns, and for the whole launch when the device is offline.
+
+### Turning Remote Config off
+
+Remote Config is on by default. To turn it off, pass `remoteConfigEnabled: false` when you initialize the library:
+
+```swift
+MoveoOne.instance.initialize(token: "YOUR_API_KEY", remoteConfigEnabled: false)
+```
+
+When it is off, the library makes no Remote Config request at all, and only the values set in code and the defaults apply. `initialize(token:)` without the second parameter leaves Remote Config on.
 
 ## Event Types and Actions
 
@@ -450,8 +539,9 @@ struct SimpleExampleAppApp: App {
     init() {
         // Initialize Moveo Analytics
         MoveoOne.instance.initialize(token: "YOUR_API_KEY")
+        // Values set here apply unless Remote Config sets the same setting
         MoveoOne.instance.setLogging(enabled: true)
-        MoveoOne.instance.setFlushInterval(interval: 5)
+        MoveoOne.instance.setFlushInterval(interval: 5) // seconds
         
         // Start session with context
         MoveoOne.instance.start(
@@ -486,8 +576,6 @@ You can find your organization's API token in the [Moveo One App](https://app.mo
 ## Dashboard Access
 
 Once your data is being tracked, you can access your analytics through [Moveo One Dashboard](https://app.moveo.one/). The dashboard provides comprehensive insights into user behavior, interaction patterns, and application performance.
-
-## Support
 
 ## Prediction API
 
@@ -639,9 +727,23 @@ MoveoOnePredictionResponse(
 MoveoOnePredictionResponse(
     success: false,
     status: "timeout",
-    message: "Request timed out after 400 milliseconds"
+    message: "Request timed out after 500 milliseconds"
 )
 ```
+
+The message states the predict timeout that applied to that call, so it shows a different number when the timeout has been set in code or in Remote Config.
+
+### Predict Timeout
+
+The predict timeout is configurable and defaults to **500 milliseconds**. In versions before 1.1.0 it was fixed at 400 milliseconds, so an app that sets nothing waits up to 100 ms longer after upgrading.
+
+```swift
+// In milliseconds. Allowed range 100 to 5000; a value outside it is clamped to the nearest limit.
+// A value set in Remote Config overrides this one.
+MoveoOne.instance.setPredictTimeout(timeoutMs: 800)
+```
+
+The timeout is measured as in earlier versions: it is the longest the library waits for data from the server, not a limit on the total time of the `predict` call. The wait restarts each time part of the response arrives, so a response that arrives in several pieces can take longer than the timeout.
 
 ### Latency Tracking
 
@@ -657,6 +759,8 @@ MoveoOne.instance.calculateLatency(enabled: true)
 MoveoOne.instance.calculateLatency(enabled: false)
 ```
 
+A value set in [Remote Config](#remote-config) overrides this setter: latency tracking disabled here can be switched on remotely, and the other way round.
+
 #### How It Works
 
 - Latency tracking is **asynchronous** and **non-blocking** - it doesn't affect prediction response time
@@ -667,15 +771,43 @@ MoveoOne.instance.calculateLatency(enabled: false)
 ### Important Notes
 
 - The `predict` method is **async** and **non-blocking** - it won't affect your app's UI performance
-- All requests have a 400-millisecond timeout to prevent hanging
+- Every prediction request has a timeout to prevent hanging: 500 milliseconds by default (400 milliseconds in versions before 1.1.0), configurable with `setPredictTimeout(timeoutMs:)` or in Remote Config. See [Predict Timeout](#predict-timeout)
 - The method automatically uses the current session ID and sends all buffered events to the prediction service
 - Always check `success: true` for complete predictions 
 - Make sure to start MoveoOne with `start()` before calling `predict()`
+
+## Support
 
 For any issues or support, feel free to:
 
 - Open an **issue** on our [GitHub repository](https://github.com/divstechnologydev/moveoone-flutter/issues)
 - Email us at [**info@moveo.one**](mailto:info@moveo.one)
+
+## Contributing
+
+### Running the Tests
+
+The library targets iOS only, so its tests run on an iOS simulator rather than with `swift test`. From the repository root:
+
+```bash
+xcodebuild test \
+  -scheme MoveoOneLibrary \
+  -destination 'platform=iOS Simulator,name=iPhone 16'
+```
+
+Use the name of any simulator you have installed (`xcrun simctl list devices available` lists them). To run a single test, add `-only-testing:MoveoOneLibraryTests/MoveoOneTests/<testName>`.
+
+One test calls `initialize` from several threads at once. A data race only fails it under Thread Sanitizer, so when changing how the SDK holds its state, also run:
+
+```bash
+TEST_RUNNER_TSAN_OPTIONS="halt_on_error=1" xcodebuild test \
+  -scheme MoveoOneLibrary \
+  -destination 'platform=iOS Simulator,name=iPhone 16' \
+  -enableThreadSanitizer YES \
+  -only-testing:MoveoOneLibraryTests/RemoteConfigTests/testConcurrentInitializeCallsWithDifferentTokensLeaveOneTokenInUseForRequestsAndRemoteConfigAlike
+```
+
+The tests never touch the network. They construct the SDK with a stubbed network session (`Tests/MoveoOneLibraryTests/StubNetwork.swift`) that records every outgoing request and plays back configured responses, then drive the SDK's public methods and assert on those requests and on the returned results.
 
 ---
 
